@@ -5,6 +5,7 @@ import {
   updatePayroll,
   finalizePayrollForPeriod,
   getEmployeeSalarySummary,
+  buildPayrollSeniorityDetails,
 } from "../repository/payroll.repository";
 
 export const getPayrolls = async (req: Request, res: Response) => {
@@ -77,6 +78,7 @@ export const getPayrolls = async (req: Request, res: Response) => {
         advanceDeduction: Number(p.advanceDeduction),
         totalDeductions: Number(p.totalDeductions),
         netSalary: Number(p.netSalary),
+        seniorityDetails: buildPayrollSeniorityDetails(p),
         status: p.status,
         createdAt: p.createdAt,
         updatedAt: p.updatedAt,
@@ -117,7 +119,7 @@ export const updatePayrollController = async (req: Request, res: Response) => {
     if (status !== undefined) updateData.status = status;
 
     const updated = await updatePayroll(id, updateData);
-    const activeContract = updated.employee.contracts ? updated.employee.contracts[0] : null;
+    const activeContract = updated.contract || (updated.employee.contracts ? updated.employee.contracts[0] : null);
     const contractCity = (activeContract as any)?.city;
 
     return res.json({
@@ -125,6 +127,7 @@ export const updatePayrollController = async (req: Request, res: Response) => {
       data: {
         id: updated.id,
         employeeId: updated.employeeId,
+        contractId: updated.contractId,
         employeeFirstNames: updated.employee.firstNames,
         employeeLastNames: updated.employee.lastNames,
         employeeName: `${updated.employee.lastNames} ${updated.employee.firstNames}`.trim(),
@@ -134,6 +137,7 @@ export const updatePayrollController = async (req: Request, res: Response) => {
         employeeBirthDate: updated.employee.birthDate ? updated.employee.birthDate.toISOString().split("T")[0] : null,
         employeeGender: updated.employee.gender || null,
         hireDate: activeContract?.hireDate ? activeContract.hireDate.toISOString().split("T")[0] : null,
+        endDate: activeContract?.endDate ? activeContract.endDate.toISOString().split("T")[0] : null,
         employeeType: activeContract?.contractType === "CONSULTING" ? "Consultor" : activeContract?.contractType === "PROMOTER" ? "Promotor" : "Fiscal",
         jobTitleName: activeContract?.jobTitle?.name || "Sin cargo",
         contractJobTitleName: activeContract?.contractJobTitle?.name || "Sin cargo",
@@ -158,6 +162,7 @@ export const updatePayrollController = async (req: Request, res: Response) => {
         advanceDeduction: Number(updated.advanceDeduction),
         totalDeductions: Number(updated.totalDeductions),
         netSalary: Number(updated.netSalary),
+        seniorityDetails: buildPayrollSeniorityDetails(updated),
         status: updated.status,
         createdAt: updated.createdAt,
         updatedAt: updated.updatedAt,
