@@ -137,9 +137,9 @@ export function getSeniorityBonusDetails(
   const fullBonus11 = getMonthlySeniorityBonus(baseSalary, 0.11);
 
   if (sameMonth(anniversary2, today)) {
-    const bonusDays = clampDays(
-      effectiveDate.getDate() - anniversary2.getDate()
-    );
+    const endDay = getPayrollDay(effectiveDate);
+    const startDay = Math.min(anniversary2.getDate(), 30);
+    const bonusDays = clampDays(endDay - startDay + 1);
     const amount = Number(((fullBonus5 / 30) * bonusDays).toFixed(2));
     return {
       amount,
@@ -158,9 +158,8 @@ export function getSeniorityBonusDetails(
 
   if (sameMonth(anniversary5, today)) {
     const totalPayrollDays = getPayrollDay(effectiveDate);
-    const daysAt11 = clampDays(
-      effectiveDate.getDate() - anniversary5.getDate()
-    );
+    const startDay = Math.min(anniversary5.getDate(), 30);
+    const daysAt11 = clampDays(totalPayrollDays - startDay + 1);
     const daysAt5 = Math.max(totalPayrollDays - daysAt11, 0);
     const amountAt5 = (fullBonus5 / 30) * daysAt5;
     const amountAt11 = (fullBonus11 / 30) * daysAt11;
