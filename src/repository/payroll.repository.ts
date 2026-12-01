@@ -556,9 +556,23 @@ export const syncPayrollsForPeriod = async (year: number, month: number) => {
     // Rango de fechas efectivo de este contrato dentro del mes evaluado para asociar bonos/faltas/anticipos
     const contractHire = parseDate(contract.hireDate) || startDateOfMonth;
     const contractEnd = parseDate(contract.endDate);
+    const contractEndWithEod = contractEnd
+      ? new Date(
+          contractEnd.getFullYear(),
+          contractEnd.getMonth(),
+          contractEnd.getDate(),
+          23,
+          59,
+          59,
+          999
+        )
+      : null;
 
     const effectiveRangeStart = contractHire > startDateOfMonth ? contractHire : startDateOfMonth;
-    const effectiveRangeEnd = contractEnd && contractEnd < endDateOfMonth ? contractEnd : endDateOfMonth;
+    const effectiveRangeEnd =
+      contractEndWithEod && contractEndWithEod < endDateOfMonth
+        ? contractEndWithEod
+        : endDateOfMonth;
 
     // Bonos personalizados (employee_bonuses)
     const activeBonuses = await prisma.employeeBonus.findMany({
