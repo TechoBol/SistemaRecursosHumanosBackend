@@ -103,6 +103,44 @@ function calculateWorkedDays(contract: any, currentDate = getBoliviaDate()): num
   return clampDays(getPayrollDay(effectiveDate));
 }
 
+export type SeniorityRuleVersion = "LEGACY" | "INCLUSIVE";
+
+export interface SeniorityBreakdown {
+  isAvailable: boolean;
+  ruleVersion: SeniorityRuleVersion;
+  hireDate: string | null;
+  milestoneType: "2_YEARS" | "5_YEARS_UPCOMING" | "5_YEARS_REACHED" | "NONE";
+  milestoneDate: string | null;
+  appliedPercentage: 0 | 5 | 11;
+  computableDays: number | null;
+  daysAt0: number | null;
+  daysAt5: number | null;
+  daysAt11: number | null;
+  effectiveDate: string | null;
+  unavailableReason?: string;
+}
+
+export interface SeniorityBonusDetailsResult {
+  amount: number;
+  description: string;
+  details: SeniorityBreakdown;
+}
+
+export function resolveSeniorityRuleVersion(year: number, month: number): SeniorityRuleVersion {
+  if (year < 2026 || (year === 2026 && month <= 10)) {
+    return "LEGACY";
+  }
+  return "INCLUSIVE";
+}
+
+function formatIsoDate(date: Date | null): string | null {
+  if (!date) return null;
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
 function getMonthlySeniorityBonus(baseSalary: number, rate: number): number {
   return baseSalary * rate * 3;
 }
@@ -110,40 +148,114 @@ function getMonthlySeniorityBonus(baseSalary: number, rate: number): number {
 export function getSeniorityBonusDetails(
   contract: any,
   baseSalary: number,
-  currentDate = getBoliviaDate()
-): { amount: number; description: string } {
+  currentDate = getBoliviaDate(),
+  options?: { ruleVersion?: SeniorityRuleVersion }
+): SeniorityBonusDetailsResult {
+  const ruleVersion: SeniorityRuleVersion = options?.ruleVersion ?? "INCLUSIVE";
   const hireDate = parseDate(contract?.hireDate);
   const endDate = parseDate(contract?.endDate);
   const today = normalizeDate(currentDate);
 
-  if (!hireDate || !baseSalary) {
-    return { amount: 0, description: "Menos de 2 años" };
+  if (!hireDate) {
+    return {
+      amount: 0,
+      description: "Menos de 2 años",
+      details: {
+        isAvailable: false,
+        ruleVersion,
+        hireDate: null,
+        milestoneType: "NONE",
+        milestoneDate: null,
+        appliedPercentage: 0,
+        computableDays: null,
+        daysAt0: null,
+        daysAt5: null,
+        daysAt11: null,
+        effectiveDate: formatIsoDate(today),
+        unavailableReason: "Sin fecha de ingreso registrada.",
+      },
+    };
   }
 
   const effectiveDate = getEffectiveDate(today, endDate);
-
-  if (endDate && isBeforeMonth(endDate, today)) {
-    return { amount: 0, description: "Contrato finalizado" };
-  }
-
   const anniversary2 = getAnniversary(hireDate, 2);
   const anniversary5 = getAnniversary(hireDate, 5);
+  const hireDateIso = formatIsoDate(hireDate);
+  const effectiveDateIso = formatIsoDate(effectiveDate);
 
-  if (effectiveDate < anniversary2) {
-    return { amount: 0, description: "Menos de 2 años" };
+  if (endDate && isBeforeMonth(endDate, today)) {
+    return {
+      amount: 0,
+      description: "Contrato finalizado",
+      details: {
+        isAvailable: true,
+        ruleVersion,
+        hireDate: hireDateIso,
+        milestoneType: "2_YEARS",
+        milestoneDate: formatIsoDate(anniversary2),
+        appliedPercentage: 0,
+        computableDays: 0,
+        daysAt0: 0,
+        daysAt5: 0,
+        daysAt11: 0,
+        effectiveDate: effectiveDateIso,
+      },
+    };
   }
 
-  const fullBonus5 = getMonthlySeniorityBonus(baseSalary, 0.05);
-  const fullBonus11 = getMonthlySeniorityBonus(baseSalary, 0.11);
+  if (effectiveDate < anniversary2) {
+    const workedDaysAt0 = calculateWorkedDays(contract, today);
+    return {
+      amount: 0,
+      description: "Menos de 2 años",
+      details: {
+        isAvailable: true,
+        ruleVersion,
+        hireDate: hireDateIso,
+        milestoneType: "2_YEARS",
+        milestoneDate: formatIsoDate(anniversary2),
+        appliedPercentage: 0,
+        computableDays: workedDaysAt0,
+        daysAt0: workedDaysAt0,
+        daysAt5: 0,
+        daysAt11: 0,
+        effectiveDate: effectiveDateIso,
+      },
+    };
+  }
+
+  const safeBaseSalary = Number(baseSalary) || 0;
+  const fullBonus5 = getMonthlySeniorityBonus(safeBaseSalary, 0.05);
+  const fullBonus11 = getMonthlySeniorityBonus(safeBaseSalary, 0.11);
 
   if (sameMonth(anniversary2, today)) {
-    const endDay = getPayrollDay(effectiveDate);
-    const startDay = Math.min(anniversary2.getDate(), 30);
-    const bonusDays = clampDays(endDay - startDay + 1);
+    const computableDays = clampDays(getPayrollDay(effectiveDate));
+    let bonusDays: number;
+    if (ruleVersion === "INCLUSIVE") {
+      const endDay = getPayrollDay(effectiveDate);
+      const startDay = Math.min(anniversary2.getDate(), 30);
+      bonusDays = clampDays(endDay - startDay + 1);
+    } else {
+      bonusDays = clampDays(effectiveDate.getDate() - anniversary2.getDate());
+    }
+    const daysAt0 = Math.max(computableDays - bonusDays, 0);
     const amount = Number(((fullBonus5 / 30) * bonusDays).toFixed(2));
     return {
       amount,
       description: `2 a 4 años (5 %) - ${bonusDays} días de bono`,
+      details: {
+        isAvailable: true,
+        ruleVersion,
+        hireDate: hireDateIso,
+        milestoneType: "2_YEARS",
+        milestoneDate: formatIsoDate(anniversary2),
+        appliedPercentage: 5,
+        computableDays,
+        daysAt0,
+        daysAt5: bonusDays,
+        daysAt11: 0,
+        effectiveDate: effectiveDateIso,
+      },
     };
   }
 
@@ -153,13 +265,31 @@ export function getSeniorityBonusDetails(
     return {
       amount,
       description: "2 a 4 años (5 %)",
+      details: {
+        isAvailable: true,
+        ruleVersion,
+        hireDate: hireDateIso,
+        milestoneType: "5_YEARS_UPCOMING",
+        milestoneDate: formatIsoDate(anniversary5),
+        appliedPercentage: 5,
+        computableDays: bonusDays,
+        daysAt0: 0,
+        daysAt5: bonusDays,
+        daysAt11: 0,
+        effectiveDate: effectiveDateIso,
+      },
     };
   }
 
   if (sameMonth(anniversary5, today)) {
     const totalPayrollDays = getPayrollDay(effectiveDate);
-    const startDay = Math.min(anniversary5.getDate(), 30);
-    const daysAt11 = clampDays(totalPayrollDays - startDay + 1);
+    let daysAt11: number;
+    if (ruleVersion === "INCLUSIVE") {
+      const startDay = Math.min(anniversary5.getDate(), 30);
+      daysAt11 = clampDays(totalPayrollDays - startDay + 1);
+    } else {
+      daysAt11 = clampDays(effectiveDate.getDate() - anniversary5.getDate());
+    }
     const daysAt5 = Math.max(totalPayrollDays - daysAt11, 0);
     const amountAt5 = (fullBonus5 / 30) * daysAt5;
     const amountAt11 = (fullBonus11 / 30) * daysAt11;
@@ -167,6 +297,19 @@ export function getSeniorityBonusDetails(
     return {
       amount,
       description: `5 a 7 años (11 %) - ${daysAt11} días al 11% / ${daysAt5} días al 5%`,
+      details: {
+        isAvailable: true,
+        ruleVersion,
+        hireDate: hireDateIso,
+        milestoneType: "5_YEARS_UPCOMING",
+        milestoneDate: formatIsoDate(anniversary5),
+        appliedPercentage: 11,
+        computableDays: totalPayrollDays,
+        daysAt0: 0,
+        daysAt5,
+        daysAt11,
+        effectiveDate: effectiveDateIso,
+      },
     };
   }
 
@@ -175,15 +318,151 @@ export function getSeniorityBonusDetails(
   return {
     amount,
     description: "5 a 7 años (11 %)",
+    details: {
+      isAvailable: true,
+      ruleVersion,
+      hireDate: hireDateIso,
+      milestoneType: "5_YEARS_REACHED",
+      milestoneDate: formatIsoDate(anniversary5),
+      appliedPercentage: 11,
+      computableDays: bonusDays,
+      daysAt0: 0,
+      daysAt5: 0,
+      daysAt11: bonusDays,
+      effectiveDate: effectiveDateIso,
+    },
   };
 }
 
 function calculateSeniorityBonus(
   contract: any,
   baseSalary: number,
-  currentDate = getBoliviaDate()
+  currentDate = getBoliviaDate(),
+  ruleVersion: SeniorityRuleVersion = "INCLUSIVE"
 ): number {
-  return getSeniorityBonusDetails(contract, baseSalary, currentDate).amount;
+  return getSeniorityBonusDetails(contract, baseSalary, currentDate, { ruleVersion }).amount;
+}
+
+/**
+ * Construye el desglose oficial del bono de antigüedad para un registro de planilla.
+ * Utiliza exclusivamente el contrato asociado y el haber básico guardado en la planilla.
+ * Para planillas cerradas (CLOSED, PAID, APPROVED), valida coherencia estricta contra
+ * el importe almacenado; si no coincide, marca el desglose como no disponible.
+ */
+export function buildPayrollSeniorityDetails(
+  payrollRow: any,
+  referenceDate = getBoliviaDate()
+): SeniorityBreakdown {
+  const year = Number(payrollRow?.year);
+  const month = Number(payrollRow?.month);
+  const ruleVersion = resolveSeniorityRuleVersion(year, month);
+  const associatedContract = payrollRow?.contract ?? null;
+  const isClosed =
+    payrollRow?.status === "CLOSED" ||
+    payrollRow?.status === "PAID" ||
+    payrollRow?.status === "APPROVED";
+
+  if (!associatedContract || !year || !month) {
+    return {
+      isAvailable: false,
+      ruleVersion,
+      hireDate: associatedContract?.hireDate ? formatIsoDate(parseDate(associatedContract.hireDate)) : null,
+      milestoneType: "NONE",
+      milestoneDate: null,
+      appliedPercentage: 0,
+      computableDays: null,
+      daysAt0: null,
+      daysAt5: null,
+      daysAt11: null,
+      effectiveDate: null,
+      unavailableReason: "No se encontró el contrato o período asociado a la planilla.",
+    };
+  }
+
+  const storedBaseSalary = Number(payrollRow.baseSalary) || 0;
+  const storedWorkedDays = Number(payrollRow.workedDays);
+  const hasValidWorkedDays =
+    payrollRow.workedDays !== null &&
+    payrollRow.workedDays !== undefined &&
+    Number.isFinite(storedWorkedDays);
+  const storedBonus =
+    payrollRow.seniorityBonus !== null && payrollRow.seniorityBonus !== undefined
+      ? Number(payrollRow.seniorityBonus)
+      : null;
+
+  const lastDayOfPeriod = new Date(year, month, 0);
+  const normalizedRef = normalizeDate(referenceDate);
+  const evalDate = isClosed
+    ? lastDayOfPeriod
+    : normalizedRef > lastDayOfPeriod
+      ? lastDayOfPeriod
+      : normalizedRef;
+
+  const isFiscal = associatedContract.contractType === "INDEFINITE";
+
+  if (!isFiscal) {
+    const computableDays = hasValidWorkedDays ? clampDays(storedWorkedDays) : null;
+    if (isClosed && (storedBonus === null || Math.abs(storedBonus) > 0.02 || computableDays === null)) {
+      return {
+        isAvailable: false,
+        ruleVersion,
+        hireDate: formatIsoDate(parseDate(associatedContract.hireDate)),
+        milestoneType: "2_YEARS",
+        milestoneDate: null,
+        appliedPercentage: 0,
+        computableDays: null,
+        daysAt0: null,
+        daysAt5: null,
+        daysAt11: null,
+        effectiveDate: formatIsoDate(getEffectiveDate(evalDate, parseDate(associatedContract.endDate))),
+        unavailableReason: "El desglose de días no es consistente con el importe almacenado.",
+      };
+    }
+
+    return {
+      isAvailable: true,
+      ruleVersion,
+      hireDate: formatIsoDate(parseDate(associatedContract.hireDate)),
+      milestoneType: "2_YEARS",
+      milestoneDate: null,
+      appliedPercentage: 0,
+      computableDays: computableDays ?? 0,
+      daysAt0: computableDays ?? 0,
+      daysAt5: 0,
+      daysAt11: 0,
+      effectiveDate: formatIsoDate(getEffectiveDate(evalDate, parseDate(associatedContract.endDate))),
+    };
+  }
+
+  const official = getSeniorityBonusDetails(associatedContract, storedBaseSalary, evalDate, {
+    ruleVersion,
+  });
+
+  if (!official.details.isAvailable) {
+    return official.details;
+  }
+
+  if (isClosed) {
+    const bonusMismatch =
+      storedBonus === null || Math.abs(storedBonus - official.amount) > 0.02;
+    const workedDaysMismatch =
+      !hasValidWorkedDays ||
+      official.details.computableDays !== clampDays(storedWorkedDays);
+
+    if (bonusMismatch || workedDaysMismatch) {
+      return {
+        ...official.details,
+        isAvailable: false,
+        computableDays: null,
+        daysAt0: null,
+        daysAt5: null,
+        daysAt11: null,
+        unavailableReason: "El desglose reconstruido no coincide con los valores cerrados guardados.",
+      };
+    }
+  }
+
+  return official.details;
 }
 
 export const syncPayrollsForPeriod = async (year: number, month: number) => {
@@ -268,8 +547,9 @@ export const syncPayrollsForPeriod = async (year: number, month: number) => {
     const earnedSalary = Number(((baseSalary / 30) * workedDays).toFixed(2));
 
     // Bono de antigüedad
+    const ruleVersion = resolveSeniorityRuleVersion(year, month);
     const seniorityBonusRaw = isFiscal
-      ? calculateSeniorityBonus(contract, baseSalary, evaluationDate)
+      ? calculateSeniorityBonus(contract, baseSalary, evaluationDate, ruleVersion)
       : 0;
     const seniorityBonus = Number(seniorityBonusRaw.toFixed(2));
 
@@ -617,6 +897,18 @@ export const updatePayroll = async (
       status: data.status || currentPayroll.status,
     },
     include: {
+      contract: {
+        include: {
+          city: true,
+          jobTitle: true,
+          contractJobTitle: true,
+          branch: {
+            include: {
+              city: true,
+            },
+          },
+        },
+      },
       employee: {
         include: {
           contracts: {
