@@ -21,6 +21,12 @@ export const MODIFY_ROLES: RoleKey[] = [
   ROLES.OPERATOR_RRHH,
 ];
 
+// Roles que pueden finalizar planillas (el Operador de RRHH no).
+export const FINALIZE_ROLES: RoleKey[] = [ROLES.SUPERADMIN, ROLES.ADMIN_RRHH];
+
+// Gestión de usuarios: solo Superadministrador.
+export const USER_ADMIN_ROLES: RoleKey[] = [ROLES.SUPERADMIN];
+
 const normalizeRole = (roleName = ""): string =>
   roleName
     .normalize("NFD")
