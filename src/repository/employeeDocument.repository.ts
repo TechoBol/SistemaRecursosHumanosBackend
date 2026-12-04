@@ -12,6 +12,26 @@ export const getDocumentsByEmployeeId = async (employeeId: number) => {
   });
 };
 
+export const getEmployeeDocumentById = async (id: number) => {
+  return prisma.employeeDocument.findUnique({
+    where: {
+      id,
+    },
+  });
+};
+
+export const employeeExists = async (employeeId: number) => {
+  const employee = await prisma.employee.findUnique({
+    where: {
+      id: employeeId,
+    },
+    select: {
+      id: true,
+    },
+  });
+  return Boolean(employee);
+};
+
 export const createEmployeeDocument = async (
   employeeId: number,
   data: {
