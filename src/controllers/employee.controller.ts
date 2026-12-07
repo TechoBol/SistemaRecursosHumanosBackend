@@ -1,8 +1,11 @@
 import { Request, Response } from "express";
+import { AuthenticatedRequest } from "../middleware/auth.middleware";
 import {
   createEmployeeRepository,
   deleteEmployeeRepository,
   getAllEmployeesRepository,
+  getContractChangesRepository,
+  getContractChangesSummaryRepository,
   getEmployeeByIdRepository,
   getEmployeeByDocumentRepository,
   updateEmployeeRepository,
@@ -276,7 +279,14 @@ export const updateEmployee = async (req: Request, res: Response) => {
       }
     }
 
-    const updatedEmployee = await updateEmployeeRepository(id, employeeUpdateData, contractUpdateData, contractsList);
+    const changedById = (req as AuthenticatedRequest).user?.id;
+    const updatedEmployee = await updateEmployeeRepository(
+      id,
+      employeeUpdateData,
+      contractUpdateData,
+      contractsList,
+      changedById
+    );
 
     return res.json({
       message: "Empleado actualizado correctamente",
@@ -317,6 +327,93 @@ export const deleteEmployee = async (req: Request, res: Response) => {
     console.error("Error deleting employee:", error);
     return res.status(400).json({
       message: error?.message || "No se pudo eliminar al empleado",
+    });
+  }
+};
+
+const resolveBoliviaPeriod = (rawYear: unknown, rawMonth: unknown) => {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/La_Paz",
+    year: "numeric",
+    month: "numeric",
+  }).formatToParts(new Date());
+  const currentYear = Number(parts.find((p) => p.type === "year")?.value);
+  const currentMonth = Number(parts.find((p) => p.type === "month")?.value);
+
+  const year = rawYear ? Number(rawYear) : currentYear;
+  const month = rawMonth ? Number(rawMonth) : currentMonth;
+  return { year, month };
+};
+
+export const getContractChanges = async (req: Request, res: Response) => {
+  try {
+    const { year, month } = resolveBoliviaPeriod(req.query.year, req.query.month);
+    if (!Number.isInteger(year) || year < 2000 || !Number.isInteger(month) || month < 1 || month > 12) {
+      return res.status(400).json({
+        message: "El año o mes especificado no es válido",
+      });
+    }
+
+    const rawType = req.query.changeType ? String(req.query.changeType).toUpperCase() : undefined;
+    if (rawType && rawType !== "JOB_TITLE" && rawType !== "BRANCH") {
+      return res.status(400).json({
+        message: "El tipo de cambio debe ser JOB_TITLE o BRANCH",
+      });
+    }
+
+    const search = req.query.search ? String(req.query.search) : undefined;
+    const changes = await getContractChangesRepository({
+      year,
+      month,
+      changeType: rawType as "JOB_TITLE" | "BRANCH" | undefined,
+      search,
+    });
+
+    const formatted = changes.map((ch) => ({
+      id: ch.id,
+      employeeId: ch.employeeId,
+      contractId: ch.contractId,
+      changeType: ch.changeType,
+      previousValueId: ch.previousValueId,
+      newValueId: ch.newValueId,
+      previousLabel: ch.previousLabel,
+      newLabel: ch.newLabel,
+      effectiveDate: ch.effectiveDate.toISOString().split("T")[0],
+      createdAt: ch.createdAt,
+      employeeName: `${ch.employee.lastNames} ${ch.employee.firstNames}`.trim(),
+      employeeDocumentNumber: ch.employee.documentNumber,
+      employeeCiExtension: ch.employee.ciExtension,
+      contractType: ch.contract.contractType,
+      contractCompanyName: ch.contract.contractCompany?.name || null,
+      changedByName: ch.changedBy
+        ? `${ch.changedBy.firstName} ${ch.changedBy.lastName}`.trim() || ch.changedBy.email
+        : null,
+    }));
+
+    return res.json(formatted);
+  } catch (error) {
+    console.error("Error getting contract changes:", error);
+    return res.status(500).json({
+      message: "No se pudieron obtener los cambios de contrato",
+    });
+  }
+};
+
+export const getContractChangesSummary = async (req: Request, res: Response) => {
+  try {
+    const { year, month } = resolveBoliviaPeriod(req.query.year, req.query.month);
+    if (!Number.isInteger(year) || year < 2000 || !Number.isInteger(month) || month < 1 || month > 12) {
+      return res.status(400).json({
+        message: "El año o mes especificado no es válido",
+      });
+    }
+
+    const summary = await getContractChangesSummaryRepository({ year, month });
+    return res.json(summary);
+  } catch (error) {
+    console.error("Error getting contract changes summary:", error);
+    return res.status(500).json({
+      message: "No se pudo obtener el resumen de cambios",
     });
   }
 };

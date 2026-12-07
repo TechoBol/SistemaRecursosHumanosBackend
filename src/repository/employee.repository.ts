@@ -9,7 +9,12 @@ export const getAllEmployeesRepository = async () => {
           { id: "desc" },
         ],
         include: {
-          branch: true,
+          city: true,
+          branch: {
+            include: {
+              city: true,
+            },
+          },
           area: true,
           jobTitle: true,
           contractJobTitle: true,
@@ -37,7 +42,12 @@ export const getEmployeeByIdRepository = async (id: number) => {
     include: {
       contracts: {
         include: {
-          branch: true,
+          city: true,
+          branch: {
+            include: {
+              city: true,
+            },
+          },
           area: true,
           jobTitle: true,
           contractJobTitle: true,
@@ -176,9 +186,89 @@ export const updateEmployeeRepository = async (
     baseSalary: number;
     status?: "ACTIVE" | "ENDED" | "CANCELLED";
     isActive?: boolean;
-  }>
+  }>,
+  changedById?: number
 ) => {
   return prisma.$transaction(async (tx) => {
+    const getBoliviaTodayUtc = (): Date => {
+      const parts = new Intl.DateTimeFormat("en-US", {
+        timeZone: "America/La_Paz",
+        year: "numeric",
+        month: "numeric",
+        day: "numeric",
+      }).formatToParts(new Date());
+      const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+      return new Date(Date.UTC(get("year"), get("month") - 1, get("day")));
+    };
+
+    const formatBranchLabel = (branch?: { name?: string | null; city?: { name?: string | null } | null } | null): string => {
+      if (!branch?.name) return "Sin sucursal";
+      return branch.city?.name ? `${branch.name} (${branch.city.name})` : branch.name;
+    };
+
+    const recordContractChanges = async (params: {
+      contractId: number;
+      previousJobTitleId?: number | null;
+      previousJobTitleName?: string | null;
+      newJobTitleId?: number | null;
+      previousBranchId?: number | null;
+      previousBranchLabel?: string | null;
+      newBranchId?: number | null;
+      effectiveDate: Date;
+    }) => {
+      if (
+        params.newJobTitleId !== undefined &&
+        params.newJobTitleId !== null &&
+        params.previousJobTitleId &&
+        Number(params.newJobTitleId) !== Number(params.previousJobTitleId)
+      ) {
+        const nextJobTitle = await tx.jobTitle.findUnique({
+          where: { id: Number(params.newJobTitleId) },
+          select: { name: true },
+        });
+        await tx.employeeContractChange.create({
+          data: {
+            employeeId: id,
+            contractId: params.contractId,
+            changeType: "JOB_TITLE",
+            previousValueId: params.previousJobTitleId,
+            newValueId: Number(params.newJobTitleId),
+            previousLabel: params.previousJobTitleName || "Sin cargo",
+            newLabel: nextJobTitle?.name || "Sin cargo",
+            effectiveDate: params.effectiveDate,
+            changedById: changedById ?? null,
+          },
+        });
+      }
+
+      if (
+        params.newBranchId !== undefined &&
+        params.newBranchId !== null &&
+        params.previousBranchId &&
+        Number(params.newBranchId) !== Number(params.previousBranchId)
+      ) {
+        const nextBranch = await tx.branch.findUnique({
+          where: { id: Number(params.newBranchId) },
+          include: { city: { select: { name: true } } },
+        });
+        await tx.employeeContractChange.create({
+          data: {
+            employeeId: id,
+            contractId: params.contractId,
+            changeType: "BRANCH",
+            previousValueId: params.previousBranchId,
+            newValueId: Number(params.newBranchId),
+            previousLabel: params.previousBranchLabel || "Sin sucursal",
+            newLabel: formatBranchLabel(nextBranch),
+            effectiveDate: params.effectiveDate,
+            changedById: changedById ?? null,
+          },
+        });
+      }
+    };
+
+    const todayBolivia = getBoliviaTodayUtc();
+
     await tx.employee.update({
       where: { id },
       data: employeeData,
@@ -198,6 +288,27 @@ export const updateEmployeeRepository = async (
         const finalIsActive = c.isActive !== undefined ? c.isActive : defaultIsActive;
 
         if (c.id) {
+          const existingContract = await tx.employeeContract.findUnique({
+            where: { id: c.id },
+            include: {
+              jobTitle: { select: { name: true } },
+              branch: { include: { city: { select: { name: true } } } },
+            },
+          });
+
+          if (existingContract) {
+            await recordContractChanges({
+              contractId: c.id,
+              previousJobTitleId: existingContract.jobTitleId,
+              previousJobTitleName: existingContract.jobTitle?.name,
+              newJobTitleId: c.jobTitleId,
+              previousBranchId: existingContract.branchId,
+              previousBranchLabel: formatBranchLabel(existingContract.branch),
+              newBranchId: c.branchId,
+              effectiveDate: todayBolivia,
+            });
+          }
+
           await tx.employeeContract.update({
             where: { id: c.id },
             data: {
@@ -217,8 +328,18 @@ export const updateEmployeeRepository = async (
             },
           });
         } else {
+          // Buscar contrato previo más reciente para registrar cambio si el nuevo contrato modifica cargo o sucursal
+          const previousContract = await tx.employeeContract.findFirst({
+            where: { employeeId: id },
+            orderBy: [{ hireDate: "desc" }, { id: "desc" }],
+            include: {
+              jobTitle: { select: { name: true } },
+              branch: { include: { city: { select: { name: true } } } },
+            },
+          });
+
           // Crear nuevo contrato para el empleado
-          await tx.employeeContract.create({
+          const createdContract = await tx.employeeContract.create({
             data: {
               employeeId: id,
               contractCompanyId: c.contractCompanyId,
@@ -236,6 +357,19 @@ export const updateEmployeeRepository = async (
               isActive: finalIsActive,
             },
           });
+
+          if (previousContract) {
+            await recordContractChanges({
+              contractId: createdContract.id,
+              previousJobTitleId: previousContract.jobTitleId,
+              previousJobTitleName: previousContract.jobTitle?.name,
+              newJobTitleId: c.jobTitleId,
+              previousBranchId: previousContract.branchId,
+              previousBranchLabel: formatBranchLabel(previousContract.branch),
+              newBranchId: c.branchId,
+              effectiveDate: c.hireDate || todayBolivia,
+            });
+          }
         }
       }
     } else if (contractData) {
@@ -244,9 +378,24 @@ export const updateEmployeeRepository = async (
           employeeId: id,
           isActive: true,
         },
+        include: {
+          jobTitle: { select: { name: true } },
+          branch: { include: { city: { select: { name: true } } } },
+        },
       });
 
       if (activeContract) {
+        await recordContractChanges({
+          contractId: activeContract.id,
+          previousJobTitleId: activeContract.jobTitleId,
+          previousJobTitleName: activeContract.jobTitle?.name,
+          newJobTitleId: contractData.jobTitleId,
+          previousBranchId: activeContract.branchId,
+          previousBranchLabel: formatBranchLabel(activeContract.branch),
+          newBranchId: contractData.branchId,
+          effectiveDate: todayBolivia,
+        });
+
         await tx.employeeContract.update({
           where: { id: activeContract.id },
           data: contractData,
@@ -355,6 +504,10 @@ export const deleteEmployeeRepository = async (id: number) => {
       where: { employeeId: id },
     });
 
+    await tx.employeeContractChange.deleteMany({
+      where: { employeeId: id },
+    });
+
     // 4. Eliminar contratos del empleado
     await tx.employeeContract.deleteMany({
       where: { employeeId: id },
@@ -367,4 +520,107 @@ export const deleteEmployeeRepository = async (id: number) => {
 
     return true;
   });
+};
+
+export const getContractChangesRepository = async (filters: {
+  year: number;
+  month: number;
+  changeType?: "JOB_TITLE" | "BRANCH";
+  search?: string;
+}) => {
+  const startDate = new Date(Date.UTC(filters.year, filters.month - 1, 1));
+  const endDate = new Date(Date.UTC(filters.year, filters.month, 0, 23, 59, 59, 999));
+
+  const where: any = {
+    effectiveDate: {
+      gte: startDate,
+      lte: endDate,
+    },
+  };
+
+  if (filters.changeType) {
+    where.changeType = filters.changeType;
+  }
+
+  if (filters.search && filters.search.trim()) {
+    const q = filters.search.trim();
+    where.OR = [
+      { previousLabel: { contains: q, mode: "insensitive" } },
+      { newLabel: { contains: q, mode: "insensitive" } },
+      { employee: { firstNames: { contains: q, mode: "insensitive" } } },
+      { employee: { lastNames: { contains: q, mode: "insensitive" } } },
+      { employee: { documentNumber: { contains: q, mode: "insensitive" } } },
+    ];
+  }
+
+  return prisma.employeeContractChange.findMany({
+    where,
+    include: {
+      employee: {
+        select: {
+          id: true,
+          firstNames: true,
+          lastNames: true,
+          documentNumber: true,
+          ciExtension: true,
+        },
+      },
+      contract: {
+        select: {
+          id: true,
+          contractType: true,
+          hireDate: true,
+          endDate: true,
+          contractCompany: {
+            select: { name: true },
+          },
+        },
+      },
+      changedBy: {
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          email: true,
+        },
+      },
+    },
+    orderBy: [{ effectiveDate: "desc" }, { createdAt: "desc" }, { id: "desc" }],
+  });
+};
+
+export const getContractChangesSummaryRepository = async (filters: {
+  year: number;
+  month: number;
+}) => {
+  const startDate = new Date(Date.UTC(filters.year, filters.month - 1, 1));
+  const endDate = new Date(Date.UTC(filters.year, filters.month, 0, 23, 59, 59, 999));
+
+  const grouped = await prisma.employeeContractChange.groupBy({
+    by: ["changeType"],
+    where: {
+      effectiveDate: {
+        gte: startDate,
+        lte: endDate,
+      },
+    },
+    _count: {
+      _all: true,
+    },
+  });
+
+  let jobTitleChanges = 0;
+  let branchChanges = 0;
+  grouped.forEach((row) => {
+    if (row.changeType === "JOB_TITLE") jobTitleChanges = row._count._all;
+    if (row.changeType === "BRANCH") branchChanges = row._count._all;
+  });
+
+  return {
+    year: filters.year,
+    month: filters.month,
+    total: jobTitleChanges + branchChanges,
+    jobTitleChanges,
+    branchChanges,
+  };
 };

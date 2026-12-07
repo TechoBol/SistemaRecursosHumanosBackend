@@ -89,6 +89,11 @@ enum VacationType {
   MONEY
 }
 
+enum ContractChangeType {
+  JOB_TITLE
+  BRANCH
+}
+
 model Company {
   id        Int      @id @default(autoincrement())
   name      String   @unique @db.VarChar(120)
@@ -247,9 +252,10 @@ model User {
   lastAccessAt DateTime? @map("last_access_at")
   createdAt    DateTime  @default(now()) @map("created_at")
 
-  role                   Role          @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  role                   Role                     @relation(fields: [roleId], references: [id], onDelete: Restrict)
   createdMemorandums     Memorandum[]
   registeredTerminations Termination[]
+  contractChanges        EmployeeContractChange[] @relation("ContractChangeAuthor")
 
   @@index([roleId])
   @@map("users")
@@ -295,6 +301,7 @@ model Employee {
   payrolls          Payroll[]
   christmasBonuses  ChristmasBonus[]
   terminations      Termination[]
+  contractChanges   EmployeeContractChange[]
 
   @@index([status])
   @@map("employees")
@@ -331,6 +338,7 @@ model EmployeeContract {
   terminations     Termination[]
   payrolls         Payroll[]
   christmasBonuses ChristmasBonus[]
+  changes          EmployeeContractChange[]
 
   @@index([employeeId])
   @@index([employeeId, isActive])
@@ -590,4 +598,29 @@ model ChristmasBonus {
   @@index([year])
   @@index([status])
   @@map("christmas_bonuses")
+}
+
+model EmployeeContractChange {
+  id              Int                @id @default(autoincrement())
+  employeeId      Int                @map("employee_id")
+  contractId      Int                @map("contract_id")
+  changeType      ContractChangeType @map("change_type")
+  previousValueId Int?               @map("previous_value_id")
+  newValueId      Int?               @map("new_value_id")
+  previousLabel   String             @map("previous_label") @db.VarChar(180)
+  newLabel        String             @map("new_label") @db.VarChar(180)
+  effectiveDate   DateTime           @map("effective_date") @db.Date
+  changedById     Int?               @map("changed_by_id")
+  createdAt       DateTime           @default(now()) @map("created_at")
+
+  employee  Employee         @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  contract  EmployeeContract @relation(fields: [contractId], references: [id], onDelete: Restrict)
+  changedBy User?            @relation("ContractChangeAuthor", fields: [changedById], references: [id], onDelete: SetNull)
+
+  @@index([employeeId])
+  @@index([contractId])
+  @@index([changeType])
+  @@index([effectiveDate])
+  @@index([changedById])
+  @@map("employee_contract_changes")
 }
