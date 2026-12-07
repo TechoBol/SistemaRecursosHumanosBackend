@@ -9,7 +9,12 @@ export const getAllEmployeesRepository = async () => {
           { id: "desc" },
         ],
         include: {
-          branch: true,
+          city: true,
+          branch: {
+            include: {
+              city: true,
+            },
+          },
           area: true,
           jobTitle: true,
           contractJobTitle: true,
@@ -37,7 +42,12 @@ export const getEmployeeByIdRepository = async (id: number) => {
     include: {
       contracts: {
         include: {
-          branch: true,
+          city: true,
+          branch: {
+            include: {
+              city: true,
+            },
+          },
           area: true,
           jobTitle: true,
           contractJobTitle: true,
