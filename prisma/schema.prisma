@@ -94,6 +94,12 @@ enum ContractChangeType {
   BRANCH
 }
 
+enum ContractTerminationType {
+  INDEFINITE
+  SERVICE_COMPLETION
+  DISMISSAL
+}
+
 model Company {
   id        Int      @id @default(autoincrement())
   name      String   @unique @db.VarChar(120)
@@ -318,9 +324,11 @@ model EmployeeContract {
   areaId                Int            @map("area_id")
   jobTitleId            Int            @map("job_title_id")
   contractType          ContractType   @map("contract_type")
-  hireDate              DateTime       @map("hire_date") @db.Date
-  endDate               DateTime?      @map("end_date") @db.Date
-  baseSalary            Decimal        @map("base_salary") @db.Decimal(12, 2)
+  hireDate               DateTime                @map("hire_date") @db.Date
+  endDate                DateTime?               @map("end_date") @db.Date
+  terminationType        ContractTerminationType @default(INDEFINITE) @map("termination_type")
+  terminationObservation String?                 @map("termination_observation") @db.Text
+  baseSalary             Decimal                 @map("base_salary") @db.Decimal(12, 2)
   status                ContractStatus @default(ACTIVE)
   isActive              Boolean        @default(true) @map("is_active")
   createdAt             DateTime       @default(now()) @map("created_at")
