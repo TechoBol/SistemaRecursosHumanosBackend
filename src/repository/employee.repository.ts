@@ -93,6 +93,8 @@ export const createEmployeeRepository = async (
     contractType: "INDEFINITE" | "CONSULTING" | "PROMOTER";
     hireDate: Date;
     endDate?: Date | null;
+    terminationType?: "INDEFINITE" | "SERVICE_COMPLETION" | "DISMISSAL";
+    terminationObservation?: string | null;
     baseSalary: number;
   }
 ) => {
@@ -114,6 +116,8 @@ export const createEmployeeRepository = async (
         contractType: contractData.contractType,
         hireDate: contractData.hireDate,
         endDate: contractData.endDate,
+        terminationType: contractData.terminationType ?? (contractData.endDate ? "SERVICE_COMPLETION" : "INDEFINITE"),
+        terminationObservation: contractData.terminationObservation ?? null,
         baseSalary: contractData.baseSalary,
         isActive: true,
         status: "ACTIVE",
@@ -167,6 +171,8 @@ export const updateEmployeeRepository = async (
     contractType?: "INDEFINITE" | "CONSULTING" | "PROMOTER";
     hireDate?: Date;
     endDate?: Date | null;
+    terminationType?: "INDEFINITE" | "SERVICE_COMPLETION" | "DISMISSAL";
+    terminationObservation?: string | null;
     baseSalary?: number;
     status?: "ACTIVE" | "ENDED" | "CANCELLED";
     isActive?: boolean;
@@ -183,6 +189,8 @@ export const updateEmployeeRepository = async (
     contractType: "INDEFINITE" | "CONSULTING" | "PROMOTER";
     hireDate: Date;
     endDate?: Date | null;
+    terminationType?: "INDEFINITE" | "SERVICE_COMPLETION" | "DISMISSAL";
+    terminationObservation?: string | null;
     baseSalary: number;
     status?: "ACTIVE" | "ENDED" | "CANCELLED";
     isActive?: boolean;
@@ -322,6 +330,8 @@ export const updateEmployeeRepository = async (
               contractType: c.contractType,
               hireDate: c.hireDate,
               endDate: c.endDate,
+              terminationType: c.terminationType ?? (c.endDate ? "SERVICE_COMPLETION" : "INDEFINITE"),
+              terminationObservation: c.terminationObservation ?? null,
               baseSalary: c.baseSalary,
               status: finalStatus,
               isActive: finalIsActive,
@@ -352,6 +362,8 @@ export const updateEmployeeRepository = async (
               contractType: c.contractType,
               hireDate: c.hireDate,
               endDate: c.endDate,
+              terminationType: c.terminationType ?? (c.endDate ? "SERVICE_COMPLETION" : "INDEFINITE"),
+              terminationObservation: c.terminationObservation ?? null,
               baseSalary: c.baseSalary,
               status: finalStatus,
               isActive: finalIsActive,

@@ -73,6 +73,8 @@ export const createEmployee = async (req: Request, res: Response) => {
       jobTitleId,
       contractDate,
       endDate,
+      terminationType,
+      terminationObservation,
       baseSalary,
       status,
     } = req.body;
@@ -95,6 +97,14 @@ export const createEmployee = async (req: Request, res: Response) => {
 
     // Mapear Tipo de Contrato
     const dbContractType = employeeType === "Consultor" ? "CONSULTING" : employeeType === "Promotor" ? "PROMOTER" : "INDEFINITE";
+
+    const parsedEndDate = endDate ? new Date(endDate) : null;
+    const resolvedTerminationType: "INDEFINITE" | "SERVICE_COMPLETION" | "DISMISSAL" = !parsedEndDate
+      ? "INDEFINITE"
+      : String(terminationType || "").toUpperCase() === "DISMISSAL" ||
+        String(terminationType || "").toLowerCase().includes("desvincul")
+      ? "DISMISSAL"
+      : "SERVICE_COMPLETION";
 
     const employeeData = {
       firstNames: String(firstName).trim(),
@@ -120,7 +130,12 @@ export const createEmployee = async (req: Request, res: Response) => {
       jobTitleId: Number(jobTitleId),
       contractType: dbContractType as any,
       hireDate: new Date(contractDate),
-      endDate: endDate ? new Date(endDate) : null,
+      endDate: parsedEndDate,
+      terminationType: resolvedTerminationType,
+      terminationObservation:
+        terminationObservation && String(terminationObservation).trim() !== ""
+          ? String(terminationObservation).trim()
+          : null,
       baseSalary: baseSalary ? Number(baseSalary) : 0,
     };
 
@@ -175,6 +190,8 @@ export const updateEmployee = async (req: Request, res: Response) => {
       jobTitleId,
       contractDate,
       endDate,
+      terminationType,
+      terminationObservation,
       baseSalary,
       status,
       contracts,
@@ -211,6 +228,16 @@ export const updateEmployee = async (req: Request, res: Response) => {
       contractsList = contracts.map((c: any) => {
         const hireDate = new Date(c.contractDate || c.hireDate);
         const endDate = c.endDate ? new Date(c.endDate) : null;
+        const resolvedTerminationType: "INDEFINITE" | "SERVICE_COMPLETION" | "DISMISSAL" = !endDate
+          ? "INDEFINITE"
+          : String(c.terminationType || "").toUpperCase() === "DISMISSAL" ||
+            String(c.terminationType || "").toLowerCase().includes("desvincul")
+          ? "DISMISSAL"
+          : "SERVICE_COMPLETION";
+        const resolvedObservation =
+          c.terminationObservation && String(c.terminationObservation).trim() !== ""
+            ? String(c.terminationObservation).trim()
+            : null;
 
         let isActive = true;
         let status: "ACTIVE" | "ENDED" | "CANCELLED" = "ACTIVE";
@@ -238,6 +265,8 @@ export const updateEmployee = async (req: Request, res: Response) => {
           contractType: c.employeeType === "Consultor" || c.contractType === "CONSULTING" ? "CONSULTING" : c.employeeType === "Promotor" || c.contractType === "PROMOTER" ? "PROMOTER" : "INDEFINITE",
           hireDate,
           endDate,
+          terminationType: resolvedTerminationType,
+          terminationObservation: resolvedObservation,
           baseSalary: Number(c.baseSalary),
           status,
           isActive,
@@ -272,7 +301,21 @@ export const updateEmployee = async (req: Request, res: Response) => {
         contractUpdateData.contractType = employeeType === "Consultor" ? "CONSULTING" : employeeType === "Promotor" ? "PROMOTER" : "INDEFINITE";
       }
       if (contractDate !== undefined) contractUpdateData.hireDate = new Date(contractDate);
-      if (endDate !== undefined) contractUpdateData.endDate = endDate ? new Date(endDate) : null;
+      if (endDate !== undefined) {
+        contractUpdateData.endDate = endDate ? new Date(endDate) : null;
+        contractUpdateData.terminationType = !endDate
+          ? "INDEFINITE"
+          : String(terminationType || "").toUpperCase() === "DISMISSAL" ||
+            String(terminationType || "").toLowerCase().includes("desvincul")
+          ? "DISMISSAL"
+          : "SERVICE_COMPLETION";
+      }
+      if (terminationObservation !== undefined) {
+        contractUpdateData.terminationObservation =
+          terminationObservation && String(terminationObservation).trim() !== ""
+            ? String(terminationObservation).trim()
+            : null;
+      }
       if (baseSalary !== undefined) contractUpdateData.baseSalary = Number(baseSalary);
       if (status !== undefined) {
         contractUpdateData.status = status === "Inactivo" ? "ENDED" : "ACTIVE";

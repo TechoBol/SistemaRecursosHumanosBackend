@@ -23,6 +23,10 @@ import christmasBonusRoute from "../routes/christmasBonus.routes";
 
 const app = express();
 
+// fly.io pone un proxy delante: confiar en un salto para que req.ip sea la IP real del cliente
+// (la usa el límite de intentos del login).
+app.set("trust proxy", 1);
+
 app.use(morgan("dev"));
 app.use(cors());
 app.use(compression());

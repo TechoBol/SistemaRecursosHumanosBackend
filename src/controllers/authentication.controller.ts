@@ -4,7 +4,14 @@ import prisma from "../config/db";
 import jwt, { JwtPayload } from "jsonwebtoken";
 import bcrypt from "bcrypt";
 import { getOneUserToValidateToken } from "../repository/user.repository";
+import {
+  clearLoginFailures,
+  registerLoginFailure,
+} from "../middleware/loginRateLimit.middleware";
 config();
+
+// Mismo costo (10) que los hashes reales de user.controller.ts, para igualar el tiempo.
+const DUMMY_PASSWORD_HASH = bcrypt.hashSync("dummy-password-never-valid", 10);
 
 export const signIn = async (req: Request, res: Response) => {
   try {
@@ -38,18 +45,16 @@ export const signIn = async (req: Request, res: Response) => {
       },
     });
 
-    if (!user || !user.isActive) {
-      return res.status(401).json({
-        message: "Correo o contraseña incorrectos",
-      });
-    }
-
+    // Siempre se ejecuta bcrypt.compare (con un hash ficticio si el correo no existe)
+    // para que el tiempo de respuesta no revele qué correos están registrados.
     const passwordValid = await bcrypt.compare(
       String(password),
-      user.password,
+      user?.password ?? DUMMY_PASSWORD_HASH,
     );
 
-    if (!passwordValid) {
+    if (!user || !user.isActive || !passwordValid) {
+      registerLoginFailure(req);
+
       return res.status(401).json({
         message: "Correo o contraseña incorrectos",
       });
@@ -71,6 +76,8 @@ export const signIn = async (req: Request, res: Response) => {
     const token = jwt.sign(payload, jwtSecret, {
       // expiresIn: "8h",
     });
+
+    clearLoginFailures(req);
 
     await prisma.user.update({
       where: {
