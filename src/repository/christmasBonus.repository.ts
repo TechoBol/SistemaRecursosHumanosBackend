@@ -126,10 +126,11 @@ export async function getChristmasBonusesRepository(companyId: number, year: num
     };
   }
 
-  // 2. Cálculo dinámico asumiendo 30 DÍAS COMPLETOS para Octubre, Noviembre y Diciembre
-  // Elegibles: Tipo de contrato FISCAL, de la empresa dada, ingreso máximo 1 de octubre del año
-  const cutoffHireDate = new Date(year, 9, 1, 23, 59, 59); // 1 de Octubre inclusive
-  const endOfYear = new Date(year, 11, 31, 23, 59, 59);
+  // 2. Cálculo dinámico asumiendo 30 DÍAS COMPLETOS para Septiembre, Octubre y Noviembre
+  // Elegibles: Tipo de contrato FISCAL, de la empresa dada, ingreso máximo 1 de septiembre del año,
+  // y que no haya finalizado/renunciado durante noviembre o antes
+  const cutoffHireDate = new Date(year, 8, 1, 23, 59, 59); // 1 de Septiembre inclusive
+  const endOfNovember = new Date(year, 10, 30, 23, 59, 59); // 30 de Noviembre
 
   const activeFiscalContracts = await prisma.employeeContract.findMany({
     where: {
@@ -138,7 +139,7 @@ export async function getChristmasBonusesRepository(companyId: number, year: num
       hireDate: { lte: cutoffHireDate },
       OR: [
         { endDate: null },
-        { endDate: { gte: endOfYear } },
+        { endDate: { gte: endOfNovember } },
       ],
       employee: {
         status: "ACTIVE",
@@ -170,25 +171,25 @@ export async function getChristmasBonusesRepository(companyId: number, year: num
     // =========================================================================
     // A) HABER BÁSICO DE CADA MES ASUMIENDO 30 DÍAS COMPLETOS
     // =========================================================================
-    // Para octubre, noviembre y diciembre a 30 días, el ganado básico es baseSalary
+    // Para septiembre, octubre y noviembre a 30 días, el ganado básico es baseSalary
+    const sepEarned = baseSalary;
     const octEarned = baseSalary;
     const novEarned = baseSalary;
-    const dicEarned = baseSalary;
-    const averageBaseSalary = Number(((octEarned + novEarned + dicEarned) / 3).toFixed(2));
+    const averageBaseSalary = Number(((sepEarned + octEarned + novEarned) / 3).toFixed(2));
 
     // =========================================================================
     // B) BONO DE ANTIGÜEDAD DE CADA MES ASUMIENDO 30 DÍAS COMPLETOS
     // Reutiliza exactamente la misma función `getSeniorityBonusDetails` de las planillas
-    // evaluando al último día de cada mes (31 oct, 30 nov, 31 dic)
+    // evaluando al último día de cada mes (30 sep, 31 oct, 30 nov)
     // =========================================================================
+    const sepDate = new Date(year, 8, 30);
     const octDate = new Date(year, 9, 31);
     const novDate = new Date(year, 10, 30);
-    const dicDate = new Date(year, 11, 31);
 
+    const sepSeniority = getSeniorityBonusDetails(contract, baseSalary, sepDate).amount;
     const octSeniority = getSeniorityBonusDetails(contract, baseSalary, octDate).amount;
     const novSeniority = getSeniorityBonusDetails(contract, baseSalary, novDate).amount;
-    const dicSeniority = getSeniorityBonusDetails(contract, baseSalary, dicDate).amount;
-    const averageSeniorityBonus = Number(((octSeniority + novSeniority + dicSeniority) / 3).toFixed(2));
+    const averageSeniorityBonus = Number(((sepSeniority + octSeniority + novSeniority) / 3).toFixed(2));
 
     // =========================================================================
     // C) OTROS BONOS ASUMIENDO 30 DÍAS COMPLETOS
@@ -198,10 +199,10 @@ export async function getChristmasBonusesRepository(companyId: number, year: num
       return acc + (Number(b.amount) || 0);
     }, 0);
 
+    const sepOther = monthlyOtherBonuses;
     const octOther = monthlyOtherBonuses;
     const novOther = monthlyOtherBonuses;
-    const dicOther = monthlyOtherBonuses;
-    const averageOtherBonuses = Number(((octOther + novOther + dicOther) / 3).toFixed(2));
+    const averageOtherBonuses = Number(((sepOther + octOther + novOther) / 3).toFixed(2));
 
     // =========================================================================
     // D) PROMEDIO TOTAL GANADO = Suma de los 3 promedios
