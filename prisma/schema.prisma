@@ -314,25 +314,25 @@ model Employee {
 }
 
 model EmployeeContract {
-  id                    Int            @id @default(autoincrement())
-  employeeId            Int            @map("employee_id")
-  contractCompanyId     Int            @map("contract_company_id")
-  contractJobTitleId    Int?           @map("contract_job_title_id")
-  cityId                Int?           @map("city_id")
-  consolidatedCompanyId Int            @map("consolidated_company_id")
-  branchId              Int            @map("branch_id")
-  areaId                Int            @map("area_id")
-  jobTitleId            Int            @map("job_title_id")
-  contractType          ContractType   @map("contract_type")
+  id                     Int                     @id @default(autoincrement())
+  employeeId             Int                     @map("employee_id")
+  contractCompanyId      Int                     @map("contract_company_id")
+  contractJobTitleId     Int?                    @map("contract_job_title_id")
+  cityId                 Int?                    @map("city_id")
+  consolidatedCompanyId  Int                     @map("consolidated_company_id")
+  branchId               Int                     @map("branch_id")
+  areaId                 Int                     @map("area_id")
+  jobTitleId             Int                     @map("job_title_id")
+  contractType           ContractType            @map("contract_type")
   hireDate               DateTime                @map("hire_date") @db.Date
   endDate                DateTime?               @map("end_date") @db.Date
   terminationType        ContractTerminationType @default(INDEFINITE) @map("termination_type")
   terminationObservation String?                 @map("termination_observation") @db.Text
   baseSalary             Decimal                 @map("base_salary") @db.Decimal(12, 2)
-  status                ContractStatus @default(ACTIVE)
-  isActive              Boolean        @default(true) @map("is_active")
-  createdAt             DateTime       @default(now()) @map("created_at")
-  updatedAt             DateTime       @updatedAt @map("updated_at")
+  status                 ContractStatus          @default(ACTIVE)
+  isActive               Boolean                 @default(true) @map("is_active")
+  createdAt              DateTime                @default(now()) @map("created_at")
+  updatedAt              DateTime                @updatedAt @map("updated_at")
 
   employee            Employee  @relation(fields: [employeeId], references: [id], onDelete: Restrict)
   contractCompany     Company   @relation("ContractCompany", fields: [contractCompanyId], references: [id], onDelete: Restrict)
