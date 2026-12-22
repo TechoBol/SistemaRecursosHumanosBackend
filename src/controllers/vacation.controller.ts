@@ -3,10 +3,17 @@ import {
   createVacation,
   deleteVacation,
   getAllVacations,
+  getEmployeeFiscalContractsAndVacations,
+  getVacationById,
   getVacationsByEmployeeId,
   updateVacation,
 } from "../repository/vacation.repository";
 import { VacationType } from "@prisma/client";
+import {
+  calculateContractVacationBalance,
+  getBoliviaTodayUtc,
+  toUtcDateOnly,
+} from "../utils/vacationBalance";
 
 const TYPE_MAP: Record<string, VacationType> = {
   days: VacationType.DAYS,
@@ -68,6 +75,14 @@ export const getVacations = async (req: Request, res: Response) => {
     const vacations = dbVacations.map((vac) => ({
       id: vac.id,
       employeeId: vac.employeeId,
+      contractId: vac.contractId ?? null,
+      contractCompanyName: vac.contract?.contractCompany?.name || null,
+      contractHireDate: vac.contract?.hireDate
+        ? vac.contract.hireDate.toISOString().split("T")[0]
+        : null,
+      contractEndDate: vac.contract?.endDate
+        ? vac.contract.endDate.toISOString().split("T")[0]
+        : null,
       type: REVERSE_TYPE_MAP[vac.type] || "days",
       amount: vac.amount ? Number(vac.amount) : null,
       startDate: vac.startDate.toISOString().split("T")[0],
@@ -98,7 +113,14 @@ export const createVacationController = async (req: Request, res: Response) => {
       });
     }
 
-    const { type, amount, startDate, endDate, days, notes, registeredBy } = req.body;
+    const { contracts, vacations } = await getEmployeeFiscalContractsAndVacations(employeeId);
+    if (contracts.length === 0) {
+      return res.status(400).json({
+        message: "Solo los empleados con contrato Fiscal acumulan y pueden registrar vacaciones.",
+      });
+    }
+
+    const { contractId, type, amount, startDate, endDate, days, notes, registeredBy } = req.body;
     const parsedDays = Number(days);
 
     if (isNaN(parsedDays) || parsedDays <= 0 || !startDate) {
@@ -111,6 +133,46 @@ export const createVacationController = async (req: Request, res: Response) => {
     if (isNaN(startDateTime.getTime())) {
       return res.status(400).json({
         message: "La fecha de inicio no es válida",
+      });
+    }
+
+    let targetContract = contracts[0];
+    if (contractId !== undefined && contractId !== null && contractId !== "") {
+      const found = contracts.find((c) => c.id === Number(contractId));
+      if (!found) {
+        return res.status(400).json({
+          message: "El contrato seleccionado no corresponde a un contrato Fiscal válido del empleado.",
+        });
+      }
+      targetContract = found;
+    } else {
+      const startUtc = toUtcDateOnly(startDate);
+      if (startUtc) {
+        const dateMatched = contracts.find((c) => {
+          const h = toUtcDateOnly(c.hireDate);
+          const e = toUtcDateOnly(c.endDate);
+          return h && h <= startUtc && (!e || e >= startUtc);
+        });
+        if (dateMatched) targetContract = dateMatched;
+      }
+    }
+
+    const contractVacations = vacations.filter((v) => v.contractId === targetContract.id);
+    const balance = calculateContractVacationBalance(
+      targetContract,
+      contractVacations,
+      getBoliviaTodayUtc()
+    );
+
+    if (balance.availableDays <= 0) {
+      return res.status(400).json({
+        message: `El contrato seleccionado no tiene días de vacaciones disponibles (saldo actual: ${balance.availableDays} días).`,
+      });
+    }
+
+    if (parsedDays > balance.availableDays) {
+      return res.status(400).json({
+        message: `No puedes registrar ${parsedDays} días porque el saldo disponible de este contrato es de ${balance.availableDays} días.`,
       });
     }
 
@@ -128,6 +190,7 @@ export const createVacationController = async (req: Request, res: Response) => {
     const parsedAmount = amount !== undefined && amount !== null && amount !== "" ? Number(amount) : null;
 
     const newVacation = await createVacation(employeeId, {
+      contractId: targetContract.id,
       type: vacType,
       amount: parsedAmount,
       startDate: startDateTime,
@@ -142,6 +205,7 @@ export const createVacationController = async (req: Request, res: Response) => {
       data: {
         id: newVacation.id,
         employeeId: newVacation.employeeId,
+        contractId: newVacation.contractId ?? null,
         type: REVERSE_TYPE_MAP[newVacation.type],
         amount: newVacation.amount ? Number(newVacation.amount) : null,
         startDate: newVacation.startDate.toISOString().split("T")[0],
@@ -171,8 +235,60 @@ export const updateVacationController = async (req: Request, res: Response) => {
       });
     }
 
-    const { type, amount, startDate, endDate, days, notes, registeredBy } = req.body;
+    const existingVacation = await getVacationById(id);
+    if (!existingVacation) {
+      return res.status(404).json({
+        message: "Vacación no encontrada",
+      });
+    }
+
+    const { contractId, type, amount, startDate, endDate, days, notes, registeredBy } = req.body;
     const updateData: any = {};
+
+    const { contracts, vacations } = await getEmployeeFiscalContractsAndVacations(
+      existingVacation.employeeId
+    );
+    if (contracts.length === 0) {
+      return res.status(400).json({
+        message: "Solo los empleados con contrato Fiscal pueden tener vacaciones.",
+      });
+    }
+
+    let targetContractId = existingVacation.contractId || contracts[0].id;
+    if (contractId !== undefined && contractId !== null && contractId !== "") {
+      const found = contracts.find((c) => c.id === Number(contractId));
+      if (!found) {
+        return res.status(400).json({
+          message: "El contrato seleccionado no corresponde a un contrato Fiscal válido del empleado.",
+        });
+      }
+      targetContractId = found.id;
+      updateData.contractId = targetContractId;
+    }
+
+    const targetContract = contracts.find((c) => c.id === targetContractId) || contracts[0];
+    const effectiveDays = days !== undefined ? Number(days) : Number(existingVacation.days);
+
+    if (isNaN(effectiveDays) || effectiveDays <= 0) {
+      return res.status(400).json({
+        message: "La cantidad de días no es válida",
+      });
+    }
+
+    const otherContractVacations = vacations.filter(
+      (v) => v.contractId === targetContract.id && v.id !== existingVacation.id
+    );
+    const balance = calculateContractVacationBalance(
+      targetContract,
+      otherContractVacations,
+      getBoliviaTodayUtc()
+    );
+
+    if (balance.availableDays <= 0 || effectiveDays > balance.availableDays) {
+      return res.status(400).json({
+        message: `No puedes asignar ${effectiveDays} días porque el saldo disponible de este contrato es de ${Math.max(0, balance.availableDays)} días.`,
+      });
+    }
 
     if (type !== undefined) {
       updateData.type = TYPE_MAP[type] || VacationType.DAYS;
@@ -264,6 +380,39 @@ export const deleteVacationController = async (req: Request, res: Response) => {
     console.error("Error deleting employee vacation:", error);
     return res.status(500).json({
       message: "No se pudo eliminar la vacación",
+    });
+  }
+};
+
+export const getVacationBalanceController = async (req: Request, res: Response) => {
+  try {
+    const employeeId = Number(req.params.employeeId);
+    if (!Number.isInteger(employeeId) || employeeId <= 0) {
+      return res.status(400).json({
+        message: "El identificador del empleado no es válido",
+      });
+    }
+
+    const { contracts, vacations } = await getEmployeeFiscalContractsAndVacations(employeeId);
+    const todayUtc = getBoliviaTodayUtc();
+
+    const contractBalances = contracts.map((contract) => {
+      const contractVacations = vacations.filter((v) => v.contractId === contract.id);
+      return calculateContractVacationBalance(contract, contractVacations, todayUtc);
+    });
+
+    const activeBalance =
+      contractBalances.find((b) => b.isActive) || contractBalances[0] || null;
+
+    return res.json({
+      hasFiscalContract: contracts.length > 0,
+      activeBalance,
+      contractBalances,
+    });
+  } catch (error) {
+    console.error("Error getting vacation balance:", error);
+    return res.status(500).json({
+      message: "No se pudo calcular el saldo de vacaciones",
     });
   }
 };

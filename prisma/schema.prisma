@@ -346,6 +346,7 @@ model EmployeeContract {
   terminations     Termination[]
   payrolls         Payroll[]
   christmasBonuses ChristmasBonus[]
+  vacations        Vacation[]
   changes          EmployeeContractChange[]
 
   @@index([employeeId])
@@ -442,6 +443,7 @@ model AttendanceIncident {
 model Vacation {
   id           Int          @id @default(autoincrement())
   employeeId   Int          @map("employee_id")
+  contractId   Int?         @map("contract_id")
   type         VacationType @default(DAYS)
   amount       Decimal?     @db.Decimal(12, 2)
   startDate    DateTime     @map("start_date") @db.Date
@@ -453,9 +455,11 @@ model Vacation {
   createdAt    DateTime     @default(now()) @map("created_at")
   updatedAt    DateTime     @updatedAt @map("updated_at")
 
-  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  employee Employee          @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  contract EmployeeContract? @relation(fields: [contractId], references: [id], onDelete: Restrict)
 
   @@index([employeeId])
+  @@index([contractId])
   @@index([startDate])
   @@index([status])
   @@index([type])
