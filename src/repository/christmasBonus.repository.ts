@@ -127,9 +127,9 @@ export async function getChristmasBonusesRepository(companyId: number, year: num
   }
 
   // 2. Cálculo dinámico asumiendo 30 DÍAS COMPLETOS para Septiembre, Octubre y Noviembre
-  // Elegibles: Tipo de contrato FISCAL, de la empresa dada, ingreso máximo 1 de septiembre del año,
+  // Elegibles: Tipo de contrato FISCAL, de la empresa dada, ingreso máximo 30 de septiembre del año,
   // y que no haya finalizado/renunciado durante noviembre o antes
-  const cutoffHireDate = new Date(year, 8, 1, 23, 59, 59); // 1 de Septiembre inclusive
+  const cutoffHireDate = new Date(Date.UTC(year, 8, 30, 23, 59, 59, 999)); // 30 de Septiembre inclusive
   const endOfNovember = new Date(year, 10, 30, 23, 59, 59); // 30 de Noviembre
 
   const activeFiscalContracts = await prisma.employeeContract.findMany({

@@ -6,10 +6,58 @@ export const getVacationsByEmployeeId = async (employeeId: number) => {
     where: {
       employeeId,
     },
+    include: {
+      contract: {
+        select: {
+          id: true,
+          contractType: true,
+          hireDate: true,
+          endDate: true,
+          isActive: true,
+          status: true,
+          contractCompany: { select: { name: true } },
+        },
+      },
+    },
     orderBy: {
       startDate: "desc",
     },
   });
+};
+
+export const getVacationById = async (id: number) => {
+  return prisma.vacation.findUnique({
+    where: { id },
+  });
+};
+
+export const getEmployeeFiscalContractsAndVacations = async (employeeId: number) => {
+  const contracts = await prisma.employeeContract.findMany({
+    where: {
+      employeeId,
+      contractType: "INDEFINITE",
+      status: { not: "CANCELLED" },
+    },
+    include: {
+      contractCompany: { select: { name: true } },
+    },
+    orderBy: [{ isActive: "desc" }, { hireDate: "desc" }, { id: "desc" }],
+  });
+
+  const vacations = await prisma.vacation.findMany({
+    where: {
+      employeeId,
+    },
+    select: {
+      id: true,
+      contractId: true,
+      days: true,
+      type: true,
+      startDate: true,
+    },
+  });
+
+  return { contracts, vacations };
 };
 
 export const getAllVacations = async (year?: number, month?: number) => {
@@ -61,6 +109,7 @@ export const getAllVacations = async (year?: number, month?: number) => {
 export const createVacation = async (
   employeeId: number,
   data: {
+    contractId?: number | null;
     type?: VacationType;
     amount?: number | null;
     startDate: Date;
@@ -74,6 +123,7 @@ export const createVacation = async (
   return prisma.vacation.create({
     data: {
       employeeId,
+      contractId: data.contractId ?? null,
       type: data.type || VacationType.DAYS,
       amount: data.amount !== undefined && data.amount !== null ? data.amount : null,
       startDate: data.startDate,
@@ -89,6 +139,7 @@ export const createVacation = async (
 export const updateVacation = async (
   id: number,
   data: {
+    contractId?: number | null;
     type?: VacationType;
     amount?: number | null;
     startDate?: Date;
