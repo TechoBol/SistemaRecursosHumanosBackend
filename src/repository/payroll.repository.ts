@@ -649,6 +649,7 @@ export const syncPayrollsForPeriod = async (year: number, month: number) => {
           contractId: contract.id,
           contractCompanyId: contract.contractCompanyId,
           consolidatedCompanyId: contract.consolidatedCompanyId,
+          currentJobTitleId: contract.jobTitleId,
           year,
           month,
           baseSalary: contract.baseSalary,
@@ -673,6 +674,7 @@ export const syncPayrollsForPeriod = async (year: number, month: number) => {
           baseSalary: contract.baseSalary,
           contractCompanyId: contract.contractCompanyId,
           consolidatedCompanyId: contract.consolidatedCompanyId,
+          currentJobTitleId: contract.jobTitleId,
           workedDays,
           earnedSalary,
           seniorityBonus,
@@ -762,6 +764,7 @@ export const getPayrollsByPeriodAndCompany = async (
           },
         },
       },
+      currentJobTitle: true,
       employee: {
         include: {
           contracts: {
@@ -923,6 +926,7 @@ export const updatePayroll = async (
           },
         },
       },
+      currentJobTitle: true,
       employee: {
         include: {
           contracts: {
