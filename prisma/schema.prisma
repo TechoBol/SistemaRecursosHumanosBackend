@@ -226,6 +226,7 @@ model JobTitle {
   areas                AreaJobTitle[]
   actualContracts      EmployeeContract[] @relation("ActualJobTitle")
   contractualContracts EmployeeContract[] @relation("ContractJobTitle")
+  payrolls             Payroll[]          @relation("PayrollCurrentJobTitle")
 
   @@map("job_titles")
 }
@@ -528,6 +529,7 @@ model Payroll {
   contractId            Int?          @map("contract_id")
   contractCompanyId     Int           @map("contract_company_id")
   consolidatedCompanyId Int           @map("consolidated_company_id")
+  currentJobTitleId     Int?          @map("current_job_title_id")
   year                  Int           @map("year")
   month                 Int           @map("month")
   baseSalary            Decimal       @map("base_salary") @db.Decimal(12, 2)
@@ -549,10 +551,12 @@ model Payroll {
   contract            EmployeeContract? @relation(fields: [contractId], references: [id], onDelete: Restrict)
   contractCompany     Company           @relation("PayrollContractCompany", fields: [contractCompanyId], references: [id], onDelete: Restrict)
   consolidatedCompany Company           @relation("PayrollConsolidatedCompany", fields: [consolidatedCompanyId], references: [id], onDelete: Restrict)
+  currentJobTitle     JobTitle?         @relation("PayrollCurrentJobTitle", fields: [currentJobTitleId], references: [id], onDelete: Restrict)
 
   @@unique([contractId, year, month])
   @@index([employeeId])
   @@index([contractId])
+  @@index([currentJobTitleId])
   @@index([contractCompanyId, year, month])
   @@index([consolidatedCompanyId, year, month])
   @@index([year, month])
