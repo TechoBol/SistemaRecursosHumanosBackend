@@ -8,6 +8,7 @@ import {
   getUserByIdRepository,
   updateUserRepository,
 } from '../repository/user.repository'
+import { sendUserCredentialsEmail } from '../services/email.service'
 
 export const getUsers = async (_req: Request, res: Response) => {
   try {
@@ -71,7 +72,8 @@ export const createUser = async (req: Request, res: Response) => {
       })
     }
 
-    const hashedPassword = await bcrypt.hash(password, 10)
+    const plainPassword = String(password)
+    const hashedPassword = await bcrypt.hash(plainPassword, 10)
 
     const user = await createUserRepository({
       firstName: String(firstName).trim(),
@@ -81,8 +83,23 @@ export const createUser = async (req: Request, res: Response) => {
       roleId: Number(roleId),
     })
 
+    let emailSent = false
+    try {
+      emailSent = await sendUserCredentialsEmail({
+        to: normalizedEmail,
+        fullName: `${user.firstName} ${user.lastName}`.trim(),
+        password: plainPassword,
+        isPasswordReset: false,
+      })
+    } catch (mailError) {
+      console.error('Error sending welcome email to user:', mailError)
+    }
+
     return res.status(201).json({
-      message: 'Usuario creado correctamente',
+      message: emailSent
+        ? 'Usuario creado y credenciales enviadas por correo'
+        : 'Usuario creado correctamente (no se pudo enviar el correo)',
+      emailSent,
       data: user,
     })
   } catch (error) {
@@ -143,8 +160,9 @@ export const updateUser = async (req: Request, res: Response) => {
       data.email = normalizedEmail
     }
 
-    if (password) {
-      data.password = await bcrypt.hash(password, 10)
+    const plainPassword = password ? String(password) : ''
+    if (plainPassword) {
+      data.password = await bcrypt.hash(plainPassword, 10)
     }
 
     if (roleId !== undefined) {
@@ -157,8 +175,29 @@ export const updateUser = async (req: Request, res: Response) => {
 
     const updatedUser = await updateUserRepository(id, data)
 
+    let emailSent: boolean | null = null
+    if (plainPassword) {
+      emailSent = false
+      try {
+        emailSent = await sendUserCredentialsEmail({
+          to: updatedUser.email,
+          fullName: `${updatedUser.firstName} ${updatedUser.lastName}`.trim(),
+          password: plainPassword,
+          isPasswordReset: true,
+        })
+      } catch (mailError) {
+        console.error('Error sending password update email to user:', mailError)
+      }
+    }
+
     return res.json({
-      message: 'Usuario actualizado correctamente',
+      message:
+        emailSent === true
+          ? 'Usuario actualizado y nueva contraseña enviada por correo'
+          : emailSent === false
+          ? 'Usuario actualizado (no se pudo enviar el correo)'
+          : 'Usuario actualizado correctamente',
+      emailSent,
       data: updatedUser,
     })
   } catch (error) {
