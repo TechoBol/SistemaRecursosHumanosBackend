@@ -51,6 +51,7 @@ export const getPayrolls = async (req: Request, res: Response) => {
         employeeGender: p.employee.gender || null,
         hireDate: activeContract?.hireDate ? activeContract.hireDate.toISOString().split("T")[0] : null,
         endDate: activeContract?.endDate ? activeContract.endDate.toISOString().split("T")[0] : null,
+        terminationType: activeContract?.terminationType || null,
         employeeType: activeContract?.contractType === "CONSULTING" ? "Consultor" : activeContract?.contractType === "PROMOTER" ? "Promotor" : "Fiscal",
         jobTitleName:
           companyType === "contract"
@@ -138,6 +139,7 @@ export const updatePayrollController = async (req: Request, res: Response) => {
         employeeGender: updated.employee.gender || null,
         hireDate: activeContract?.hireDate ? activeContract.hireDate.toISOString().split("T")[0] : null,
         endDate: activeContract?.endDate ? activeContract.endDate.toISOString().split("T")[0] : null,
+        terminationType: activeContract?.terminationType || null,
         employeeType: activeContract?.contractType === "CONSULTING" ? "Consultor" : activeContract?.contractType === "PROMOTER" ? "Promotor" : "Fiscal",
         jobTitleName: updated.currentJobTitle?.name || activeContract?.jobTitle?.name || "Sin cargo",
         contractJobTitleName: activeContract?.contractJobTitle?.name || "Sin cargo",
